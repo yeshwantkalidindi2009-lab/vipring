@@ -65,7 +65,7 @@ public class AnswerActivity extends Activity {
         root.addView(answer, lp);
 
         Button dismiss = new Button(this);
-        dismiss.setText("Silence");
+        dismiss.setText("STOP SOUND");
         dismiss.setTextSize(22);
         dismiss.setBackgroundColor(Color.parseColor("#B3261E"));
         dismiss.setTextColor(Color.WHITE);

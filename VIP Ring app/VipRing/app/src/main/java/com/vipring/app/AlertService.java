@@ -11,6 +11,7 @@ import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
+import android.media.audiofx.LoudnessEnhancer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -25,6 +26,7 @@ public class AlertService extends Service {
     private static final long MAX_RING_MS = 60_000;
 
     private MediaPlayer player;
+    private LoudnessEnhancer booster;
     private Vibrator vibrator;
     private AudioManager audio;
     private int oldAlarmVolume = -1;
@@ -64,7 +66,8 @@ public class AlertService extends Service {
             startForeground(1, n);
         }
 
-        startRinging();
+        if (player == null) startRinging();
+        handler.removeCallbacksAndMessages(null);
         handler.postDelayed(this::stopSelf, MAX_RING_MS);
         return START_NOT_STICKY;
     }
@@ -78,7 +81,8 @@ public class AlertService extends Service {
         } catch (Exception ignored) { }
 
         try {
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
             player = new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
@@ -87,6 +91,12 @@ public class AlertService extends Service {
             player.setDataSource(this, uri);
             player.setLooping(true);
             player.prepare();
+            player.setVolume(1f, 1f);
+            try {
+                booster = new LoudnessEnhancer(player.getAudioSessionId());
+                booster.setTargetGain(2000); // extra 20 dB boost
+                booster.setEnabled(true);
+            } catch (Exception ignored) { }
             player.start();
         } catch (Exception ignored) { }
 
@@ -102,6 +112,7 @@ public class AlertService extends Service {
         running = false;
         handler.removeCallbacksAndMessages(null);
         try { if (player != null) { player.stop(); player.release(); } } catch (Exception ignored) { }
+        try { if (booster != null) booster.release(); } catch (Exception ignored) { }
         try { if (vibrator != null) vibrator.cancel(); } catch (Exception ignored) { }
         try {
             if (audio != null && oldAlarmVolume >= 0)

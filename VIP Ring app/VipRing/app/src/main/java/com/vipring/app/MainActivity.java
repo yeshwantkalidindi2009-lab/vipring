@@ -2,16 +2,19 @@ package com.vipring.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -23,60 +26,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private EditText numbers;
-    private TextView status;
+    private LinearLayout root;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(40, 40, 40, 40);
-
-        root.addView(text("VIP Ring", 28, true));
-        root.addView(text("Calls from these numbers will ring loudly, even on silent or during another call. "
-                + "Enter one number per line.", 15, false));
-
-        numbers = new EditText(this);
-        numbers.setHint("+91 98765 43210");
-        numbers.setMinLines(3);
-        numbers.setGravity(Gravity.TOP);
-        numbers.setText(Prefs.numbers(this));
-        root.addView(numbers);
-
-        root.addView(button("1. Save numbers", v -> {
-            Prefs.setNumbers(this, numbers.getText().toString());
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
-            refresh();
-        }));
-        root.addView(button("2. Allow phone, call log & notifications", v -> askPermissions()));
-        root.addView(button("3. Allow display over other apps", v -> startActivity(
-                new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())))));
-        root.addView(button("4. Turn off battery optimisation", v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-            }
-        }));
-        if (Build.VERSION.SDK_INT >= 34) {
-            root.addView(button("5. Allow full-screen alerts", v -> startActivity(
-                    new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                            Uri.parse("package:" + getPackageName())))));
-        }
-        root.addView(button("Test ring now", v -> {
-            Intent svc = new Intent(this, AlertService.class);
-            svc.putExtra("number", "TEST");
-            startForegroundService(svc);
-        }));
-
-        status = text("", 15, false);
-        root.addView(status);
-
+        root.setPadding(40, 60, 40, 40);
         ScrollView sv = new ScrollView(this);
+        sv.setFitsSystemWindows(true);
         sv.addView(root);
         setContentView(sv);
     }
@@ -84,65 +43,147 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        refresh();
-    }
-
-    private void askPermissions() {
-        List<String> p = new ArrayList<>();
-        p.add(Manifest.permission.READ_PHONE_STATE);
-        p.add(Manifest.permission.READ_CALL_LOG);
-        p.add(Manifest.permission.ANSWER_PHONE_CALLS);
-        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
-        requestPermissions(p.toArray(new String[0]), 1);
+        draw();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        refresh();
-    }
-
-    private boolean has(String perm) {
-        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void refresh() {
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        boolean battery = pm.isIgnoringBatteryOptimizations(getPackageName());
-        boolean overlay = Settings.canDrawOverlays(this);
-        boolean phone = has(Manifest.permission.READ_PHONE_STATE)
-                && has(Manifest.permission.READ_CALL_LOG)
-                && has(Manifest.permission.ANSWER_PHONE_CALLS);
-        boolean fsi = true;
-        if (Build.VERSION.SDK_INT >= 34) {
-            fsi = getSystemService(NotificationManager.class).canUseFullScreenIntent();
+        for (int i = 0; i < res.length; i++) {
+            // Blocked by the system: send the person to the app's settings page.
+            if (res[i] != PackageManager.PERMISSION_GRANTED
+                    && !shouldShowRequestPermissionRationale(perms[i])) {
+                open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                break;
+            }
         }
-        status.setText("\nStatus\n"
-                + mark(phone) + " Phone & call log permissions\n"
-                + mark(overlay) + " Display over other apps\n"
-                + mark(battery) + " Battery optimisation off\n"
-                + mark(fsi) + " Full-screen alerts\n"
-                + mark(!Prefs.numbers(this).trim().isEmpty()) + " At least one VIP number saved\n\n"
-                + "On Xiaomi, Vivo, Oppo, Realme and Samsung also enable Autostart / "
-                + "'Allow background activity' for this app in system settings.");
+        draw();
     }
 
-    private String mark(boolean ok) { return ok ? "[OK]" : "[ ]"; }
+    private void draw() {
+        root.removeAllViews();
+        List<String> list = numbers();
 
-    private TextView text(String s, int size, boolean bold) {
+        if (needsPermissions() || needsOverlay() || needsBattery() || needsFullScreen()) {
+            button("FINISH SETUP\n(tap until this goes away)", "#E65100", v -> nextStep());
+        } else if (!list.isEmpty()) {
+            label("\u2705 Ready", 32);
+        }
+
+        label("Loud ring for:", 26);
+        if (list.isEmpty()) label("No numbers yet", 22);
+        for (String n : list) {
+            label(n, 30);
+            button("REMOVE", "#B3261E", v -> new AlertDialog.Builder(this)
+                    .setMessage("Remove " + n + "?")
+                    .setPositiveButton("Yes, remove", (d, w) -> {
+                        List<String> l = numbers();
+                        l.remove(n);
+                        save(l);
+                    })
+                    .setNegativeButton("No", null)
+                    .show());
+        }
+
+        button("+ ADD NUMBER", "#1565C0", v -> addNumber());
+        button("TEST SOUND", "#1B9E3E", v -> {
+            startForegroundService(new Intent(this, AlertService.class).putExtra("number", "TEST"));
+            startActivity(new Intent(this, AnswerActivity.class).putExtra("number", "TEST"));
+        });
+    }
+
+    private void addNumber() {
+        EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_PHONE);
+        in.setTextSize(30);
+        new AlertDialog.Builder(this)
+                .setTitle("Type the phone number")
+                .setView(in)
+                .setPositiveButton("Save", (d, w) -> {
+                    String n = in.getText().toString().trim();
+                    if (Prefs.digits(n).length() < 7) {
+                        Toast.makeText(this, "Number is too short", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    List<String> l = numbers();
+                    l.add(n);
+                    save(l);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private List<String> numbers() {
+        List<String> l = new ArrayList<>();
+        for (String n : Prefs.numbers(this).split("[,;\\n]")) {
+            if (!n.trim().isEmpty()) l.add(n.trim());
+        }
+        return l;
+    }
+
+    private void save(List<String> l) {
+        Prefs.setNumbers(this, String.join("\n", l));
+        draw();
+    }
+
+    private List<String> missing() {
+        List<String> p = new ArrayList<>();
+        p.add(Manifest.permission.READ_PHONE_STATE);
+        p.add(Manifest.permission.READ_CALL_LOG);
+        p.add(Manifest.permission.ANSWER_PHONE_CALLS);
+        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
+        p.removeIf(x -> checkSelfPermission(x) == PackageManager.PERMISSION_GRANTED);
+        return p;
+    }
+
+    private boolean needsPermissions() { return !missing().isEmpty(); }
+
+    private boolean needsOverlay() { return !Settings.canDrawOverlays(this); }
+
+    private boolean needsBattery() {
+        return !getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private boolean needsFullScreen() {
+        return Build.VERSION.SDK_INT >= 34
+                && !getSystemService(NotificationManager.class).canUseFullScreenIntent();
+    }
+
+    private void nextStep() {
+        if (needsPermissions()) requestPermissions(missing().toArray(new String[0]), 1);
+        else if (needsOverlay()) open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+        else if (needsBattery()) open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+        else if (needsFullScreen()) open(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+    }
+
+    private void open(String action) {
+        try {
+            startActivity(new Intent(action, Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    private void label(String s, int size) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(size);
-        t.setPadding(0, 12, 0, 12);
-        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        return t;
+        t.setTextColor(Color.BLACK);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, 24, 0, 8);
+        root.addView(t);
     }
 
-    private Button button(String s, android.view.View.OnClickListener l) {
+    private void button(String s, String color, View.OnClickListener l) {
         Button bt = new Button(this);
         bt.setText(s);
-        bt.setAllCaps(false);
+        bt.setTextSize(24);
+        bt.setTextColor(Color.WHITE);
+        bt.setBackgroundColor(Color.parseColor(color));
+        bt.setPadding(24, 40, 24, 40);
         bt.setOnClickListener(l);
-        return bt;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = 28;
+        root.addView(bt, lp);
     }
 }
