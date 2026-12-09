@@ -37,11 +37,16 @@ public class AlertService extends Service {
         String number = intent != null ? intent.getStringExtra("number") : "";
         running = true;
 
+        // Phone in use: open the call screen directly with a quiet notification (no pop-up).
+        // Locked or screen off: Android needs a high-priority notification to show full screen.
+        boolean inUse = getSystemService(android.os.PowerManager.class).isInteractive()
+                && !getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()
+                && android.provider.Settings.canDrawOverlays(this);
+        String channel = inUse ? "vip_quiet" : CHANNEL;
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "VIP calls",
-                NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel ch = new NotificationChannel(channel, inUse ? "Ongoing ring" : "Incoming calls",
+                inUse ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_HIGH);
         ch.setSound(null, null); // we play the sound ourselves
-        ch.setBypassDnd(true);
         nm.createNotificationChannel(ch);
 
         Intent full = new Intent(this, AnswerActivity.class)
@@ -50,14 +55,14 @@ public class AlertService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 1, full,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        Notification n = new Notification.Builder(this, CHANNEL)
+        Notification n = new Notification.Builder(this, channel)
                 .setSmallIcon(android.R.drawable.sym_call_incoming)
-                .setContentTitle("VIP call")
+                .setContentTitle("Incoming call")
                 .setContentText(number)
                 .setCategory(Notification.CATEGORY_CALL)
                 .setOngoing(true)
                 .setContentIntent(pi)
-                .setFullScreenIntent(pi, true)
+                .setFullScreenIntent(inUse ? null : pi, !inUse)
                 .build();
 
         if (Build.VERSION.SDK_INT >= 29) {
@@ -66,7 +71,14 @@ public class AlertService extends Service {
             startForeground(1, n);
         }
 
-        if (player == null) startRinging();
+        if (player == null) {
+            startRinging();
+            // Short delay so this screen opens on top of the phone's own call screen.
+            if (android.provider.Settings.canDrawOverlays(this))
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    if (running) startActivity(full);
+                }, 800);
+        }
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(this::stopSelf, MAX_RING_MS);
         return START_NOT_STICKY;
@@ -81,7 +93,7 @@ public class AlertService extends Service {
         } catch (Exception ignored) { }
 
         try {
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            Uri uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE);
             if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
             player = new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder()

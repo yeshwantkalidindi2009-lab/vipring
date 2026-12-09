@@ -23,11 +23,19 @@ public class Prefs {
         return d.length() > 10 ? d.substring(d.length() - 10) : d;
     }
 
+    static String nameFor(Context c, String incoming) {
+        for (String n : numbers(c).split("\\n")) {
+            int i = n.indexOf('|');
+            if (i > 0 && digits(n.substring(i + 1)).equals(digits(incoming))) return n.substring(0, i);
+        }
+        return "";
+    }
+
     static boolean isVip(Context c, String incoming) {
         String in = digits(incoming);
         if (in.length() < 7) return false;
         for (String n : numbers(c).split("[,;\\n]")) {
-            String d = digits(n.trim());
+            String d = digits(n.substring(n.indexOf('|') + 1));
             if (!d.isEmpty() && d.equals(in)) return true;
         }
         return false;

@@ -37,6 +37,9 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setFitsSystemWindows(true);
         sv.addView(root);
+        sv.setBackgroundColor(Color.parseColor("#F3F5F4"));
+        getWindow().setStatusBarColor(Color.parseColor("#F3F5F4"));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         setContentView(sv);
     }
 
@@ -63,19 +66,21 @@ public class MainActivity extends Activity {
     private void draw() {
         root.removeAllViews();
         List<String> list = numbers();
+        label("VIP Ring", 34);
 
         if (needsPermissions() || needsOverlay() || needsBattery() || needsFullScreen()) {
-            button("FINISH SETUP\n(tap until this goes away)", "#E65100", v -> nextStep());
+            button("Finish setup", "#A8641E", v -> nextStep());
         } else if (!list.isEmpty()) {
-            label("\u2705 Ready", 32);
+            label("\u2713 Ready", 20);
         }
 
-        label("Loud ring for:", 26);
-        if (list.isEmpty()) label("No numbers yet", 22);
+        label("Important callers", 22);
+        if (list.isEmpty()) label("No one added yet", 18);
         for (String n : list) {
-            label(n, 30);
-            button("REMOVE", "#B3261E", v -> new AlertDialog.Builder(this)
-                    .setMessage("Remove " + n + "?")
+            String shown = n.replace("|", "\n");
+            label(shown, 24);
+            button("Remove", "#FFFFFF", v -> new AlertDialog.Builder(this)
+                    .setMessage("Remove " + shown + "?")
                     .setPositiveButton("Yes, remove", (d, w) -> {
                         List<String> l = numbers();
                         l.remove(n);
@@ -85,8 +90,8 @@ public class MainActivity extends Activity {
                     .show());
         }
 
-        button("+ ADD NUMBER", "#1565C0", v -> addNumber());
-        button("TEST SOUND", "#1B9E3E", v -> {
+        button("Add caller", "#2F6F73", v -> addNumber());
+        button("Test call", "#54666E", v -> {
             startForegroundService(new Intent(this, AlertService.class).putExtra("number", "TEST"));
             startActivity(new Intent(this, AnswerActivity.class).putExtra("number", "TEST"));
         });
@@ -95,10 +100,19 @@ public class MainActivity extends Activity {
     private void addNumber() {
         EditText in = new EditText(this);
         in.setInputType(InputType.TYPE_CLASS_PHONE);
-        in.setTextSize(30);
+        in.setTextSize(24);
+        in.setHint("Phone number");
+        EditText who = new EditText(this);
+        who.setTextSize(24);
+        who.setHint("Name (e.g. Sir)");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 16, 48, 0);
+        box.addView(who);
+        box.addView(in);
         new AlertDialog.Builder(this)
-                .setTitle("Type the phone number")
-                .setView(in)
+                .setTitle("Add caller")
+                .setView(box)
                 .setPositiveButton("Save", (d, w) -> {
                     String n = in.getText().toString().trim();
                     if (Prefs.digits(n).length() < 7) {
@@ -106,7 +120,8 @@ public class MainActivity extends Activity {
                         return;
                     }
                     List<String> l = numbers();
-                    l.add(n);
+                    String name = who.getText().toString().replaceAll("[|,;\\n]", " ").trim();
+                    l.add(name.isEmpty() ? n : name + "|" + n.replaceAll("[,;]", ""));
                     save(l);
                 })
                 .setNegativeButton("Cancel", null)
@@ -164,26 +179,34 @@ public class MainActivity extends Activity {
         }
     }
 
+    static android.graphics.drawable.GradientDrawable round(String color, float radius) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(Color.parseColor(color));
+        g.setCornerRadius(radius);
+        return g;
+    }
+
     private void label(String s, int size) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(size);
-        t.setTextColor(Color.BLACK);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, 24, 0, 8);
+        t.setTextColor(Color.parseColor("#1F2A30"));
+        t.setPadding(8, 32, 8, 4);
         root.addView(t);
     }
 
     private void button(String s, String color, View.OnClickListener l) {
         Button bt = new Button(this);
         bt.setText(s);
-        bt.setTextSize(24);
-        bt.setTextColor(Color.WHITE);
-        bt.setBackgroundColor(Color.parseColor(color));
-        bt.setPadding(24, 40, 24, 40);
+        bt.setAllCaps(false);
+        bt.setTextSize(21);
+        bt.setTextColor(Color.parseColor(color.equals("#FFFFFF") ? "#A63D36" : "#FFFFFF"));
+        bt.setBackground(round(color, 48));
+        bt.setStateListAnimator(null);
+        bt.setPadding(24, 36, 24, 36);
         bt.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = 28;
+        lp.topMargin = 24;
         root.addView(bt, lp);
     }
 }
