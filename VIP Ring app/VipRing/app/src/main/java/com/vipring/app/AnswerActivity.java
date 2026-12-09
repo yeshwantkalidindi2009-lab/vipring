@@ -55,19 +55,19 @@ public class AnswerActivity extends Activity {
         if (!name.isEmpty() && !test) text(root, number, 22, "#B7C6CC");
         root.addView(new android.view.View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
-        // Decline on the left, Answer on the right, like the normal phone screen.
+        // Answer on the left, Decline on the right.
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setWeightSum(2f);
-        row.addView(circle(-0f, "Decline", "#D9534F", () -> {
-            if (!test) {
-                try { ((TelecomManager) getSystemService(TELECOM_SERVICE)).endCall(); }
-                catch (Exception ignored) { }
-            }
-        }), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(circle(-135f, "Answer", "#2FA866", () -> {
             if (!test) {
                 try { ((TelecomManager) getSystemService(TELECOM_SERVICE)).acceptRingingCall(); }
+                catch (Exception ignored) { }
+            }
+        }), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(circle(-0f, "Decline", "#D9534F", () -> {
+            if (!test) {
+                try { ((TelecomManager) getSystemService(TELECOM_SERVICE)).endCall(); }
                 catch (Exception ignored) { }
             }
         }), new LinearLayout.LayoutParams(0, -2, 1f));
