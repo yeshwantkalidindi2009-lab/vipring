@@ -19,6 +19,9 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import java.util.Locale;
 
 public class AlertService extends Service {
     static volatile boolean running = false;
@@ -28,6 +31,9 @@ public class AlertService extends Service {
     private MediaPlayer player;
     private LoudnessEnhancer booster;
     private Vibrator vibrator;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private String announcement = "";
     private AudioManager audio;
     private int oldAlarmVolume = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -81,7 +87,47 @@ public class AlertService extends Service {
         }
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(this::stopSelf, MAX_RING_MS);
+
+        // After 5 seconds, say who is calling (and repeat while it keeps ringing).
+        String name = "TEST".equals(number) ? "Test" : Prefs.nameFor(this, number);
+        if (name.isEmpty() && number != null) name = number.replaceAll("[^0-9]", " ").trim().replaceAll("(?<=\\d)(?=\\d)", " ");
+        announcement = "You are getting a call from " + name;
+        if (tts == null) {
+            tts = new TextToSpeech(this, st -> {
+                if (st == TextToSpeech.SUCCESS) {
+                    tts.setLanguage(Locale.getDefault());
+                    tts.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String id) { }
+                        @Override public void onDone(String id) { handler.post(() -> duck(false)); }
+                        @Override public void onError(String id) { handler.post(() -> duck(false)); }
+                    });
+                    ttsReady = true;
+                }
+            });
+        }
+        handler.postDelayed(announce, 5000);
         return START_NOT_STICKY;
+    }
+
+    private final Runnable announce = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            if (ttsReady && player != null) {
+                duck(true);
+                android.os.Bundle p = new android.os.Bundle();
+                p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f);
+                tts.speak(announcement, TextToSpeech.QUEUE_FLUSH, p, "vip");
+            }
+            handler.postDelayed(this, 12000);
+        }
+    };
+
+    /** Make the ringtone quieter while the voice speaks, so the name is clear. */
+    private void duck(boolean on) {
+        try { if (player != null) player.setVolume(on ? 0.2f : 1f, on ? 0.2f : 1f); } catch (Exception ignored) { }
     }
 
     private void startRinging() {
@@ -123,6 +169,7 @@ public class AlertService extends Service {
     public void onDestroy() {
         running = false;
         handler.removeCallbacksAndMessages(null);
+        try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception ignored) { }
         try { if (player != null) { player.stop(); player.release(); } } catch (Exception ignored) { }
         try { if (booster != null) booster.release(); } catch (Exception ignored) { }
         try { if (vibrator != null) vibrator.cancel(); } catch (Exception ignored) { }
